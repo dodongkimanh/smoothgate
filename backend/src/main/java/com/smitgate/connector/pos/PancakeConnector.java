@@ -658,14 +658,22 @@ public class PancakeConnector {
 
     /**
      * Messenger orders carry conversation_id = "<pageId>_<psid>" (the customer's fb_id has the same shape).
-     * Comment conversations and Zalo/website orders don't match and are left empty.
+     * Comment conversations carry "<postId>_<commentId>" instead, so a candidate is only taken when its first
+     * part is the order's page_id (or, with no page_id, from the customer's fb_id, which is always page-scoped).
+     * Zalo/website orders and comment-only customers are left empty.
      */
     private void hydrateMessengerCustomer(Order order, JsonNode node) {
-        for (String candidate : new String[] {
-                node.path("conversation_id").asText(""),
-                node.path("customer").path("fb_id").asText("")}) {
-            java.util.regex.Matcher m = PAGE_SCOPED_ID.matcher(candidate.trim());
-            if (m.matches()) {
+        String pageId = node.path("page_id").asText("").trim();
+        order.setFbPageId(null);
+        order.setFbPsid(null);
+        String[][] candidates = {
+                {node.path("customer").path("fb_id").asText(""), "fb_id"},
+                {node.path("conversation_id").asText(""), "conversation"}};
+        for (String[] c : candidates) {
+            java.util.regex.Matcher m = PAGE_SCOPED_ID.matcher(c[0].trim());
+            if (!m.matches()) continue;
+            boolean pageMatches = pageId.isEmpty() ? c[1].equals("fb_id") : m.group(1).equals(pageId);
+            if (pageMatches) {
                 order.setFbPageId(m.group(1));
                 order.setFbPsid(m.group(2));
                 return;
