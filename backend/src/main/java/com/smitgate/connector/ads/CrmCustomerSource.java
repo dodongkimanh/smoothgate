@@ -42,6 +42,20 @@ public class CrmCustomerSource {
         return jdbc != null;
     }
 
+    /**
+     * Messenger leads of the last {@code hours} hours (skipping the newest 30 minutes, which the CRM's
+     * 10-minute Pancake sync may not have filled yet) and how many carry an ad id. The CRM only gets ad ids
+     * and tags from that sync, so none at all usually means its Pancake token has expired.
+     */
+    public Map<String, Object> adIdCoverage(int hours) {
+        if (jdbc == null) return Map.of();
+        return jdbc.queryForMap("SELECT count(*) AS leads, "
+                + "count(*) FILTER (WHERE ad_id ~ '^[0-9]{6,}$') AS \"withAd\", "
+                + "count(*) FILTER (WHERE COALESCE(\"Tag_khach_tiem_nang\", '') <> '') AS tagged "
+                + "FROM public.data_dulieukhach WHERE source = 'fb_webhook' "
+                + "AND created_at >= now() - make_interval(hours => ?) AND created_at < now() - interval '30 minutes'", hours);
+    }
+
     /** Everyone in the CRM with a phone: leads from the customer list plus every order. */
     public List<CustomerContact> allContacts() {
         return query("SELECT \"Sdt\", \"Khach_hang\", NULL FROM public.data_dulieukhach "

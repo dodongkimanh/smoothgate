@@ -560,9 +560,14 @@ export default function MetaSync() {
   const audienceTone_ =
     lists.length === 0 ? 'idle' : minutesSince(lastAudienceSync) > 26 * 60 ? 'warn' : okLists.length < lists.length ? 'warn' : 'ok'
 
+  // The CRM gets ad ids and tags only from its Pancake sync: 5+ leads in 6 hours with none means its token is broken.
+  const crmAdIds = leads.crmAdIds || {}
+  const crmPancakeBroken = Number(crmAdIds.leads) >= 5 && Number(crmAdIds.withAd) === 0 && Number(crmAdIds.tagged) === 0
   const leadTone = !jobs.crmConfigured
     ? 'bad'
-    : !jobs.leadLastRunAt
+    : crmPancakeBroken
+      ? 'bad'
+      : !jobs.leadLastRunAt
       ? 'idle'
       : minutesSince(jobs.leadLastRunAt) > 45
         ? 'warn'
@@ -579,7 +584,9 @@ export default function MetaSync() {
   const failingPages = (leads.failingPages || []).map((p) => p.pageName || p.pageId)
   const leadNote = !jobs.crmConfigured
     ? 'Smoothgate chưa đọc được CRM nên không lấy được SĐT.'
-    : jobs.leadLastRunAt && minutesSince(jobs.leadLastRunAt) > 45
+    : crmPancakeBroken
+      ? `CRM không ghi được ID quảng cáo và thẻ tag: ${nf.format(crmAdIds.leads)} khách nhắn trong 6 giờ qua đều trống. Thường là token Pancake trong CRM đã hết hạn — vào Cài đặt CRM dán token mới. Trong lúc này phần khách CRM theo quảng cáo (thẻ tag, sale, tỉ lệ im lặng) trên trang Worker sẽ bị thiếu.`
+      : jobs.leadLastRunAt && minutesSince(jobs.leadLastRunAt) > 45
       ? 'Quá 45 phút chưa chạy — máy chủ có thể đang dừng hoặc khởi động lại.'
       : Number(leads.failed) > 0
         ? `${nf.format(leads.failed)} SĐT chưa gửi được${failingPages.length ? ` ở page ${failingPages.join(', ')}` : ''}: ${

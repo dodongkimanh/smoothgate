@@ -142,6 +142,12 @@ public class MetaSyncStatusController {
         failing.forEach(r -> r.put("pageName", pageNames.get(String.valueOf(r.get("pageId")))));
         out.put("failingPages", failing);
         out.put("failReason", failing.isEmpty() ? null : explain(String.valueOf(failing.get(0).get("error"))));
+        try {
+            // The CRM fills ad ids and tags from Pancake; none in 6 hours means its Pancake token has likely expired.
+            out.put("crmAdIds", crmCustomerSource.adIdCoverage(6));
+        } catch (Exception e) {
+            out.put("crmAdIds", Map.of());
+        }
 
         out.put("rangeTotals", jdbc.queryForMap("""
                 SELECT count(*) AS total, count(sent_at) AS sent,
