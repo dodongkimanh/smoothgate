@@ -1410,6 +1410,12 @@ function CampaignFunnelPanel({ selectedCampaign, selectedReportCampaign, campaig
 
 function AdSetsTable({ rows, adSetMetrics, adsPerformance, selectedAdSetIds, onToggleAdSet, onSelectAllAdSets, onClearAdSetSelection, onClickAdSet, statusFilter, onStatusFilterChange, statusCounts, totalCount }) {
   const adSetSort = useSort()
+  const { data: budgetSchedules = {} } = useQuery({
+    queryKey: ['budget-schedules'],
+    queryFn: () => getBudgetSchedules().then((r) =>
+      Object.fromEntries((r.data?.data || []).map((s) => [s.objectId, s]))),
+    staleTime: 60_000,
+  })
   const [adSetPage, setAdSetPage] = useState(1)
   const allChecked = rows.length > 0 && rows.every(r => selectedAdSetIds.includes(r._rowKey || r.id))
   const someChecked = selectedAdSetIds.length > 0
@@ -1439,6 +1445,7 @@ function AdSetsTable({ rows, adSetMetrics, adsPerformance, selectedAdSetIds, onT
         case 'adAccountName': return (row.adAccountName || '').toLowerCase()
         case 'campaignName': return (row.campaignName || row.campaignId || '').toLowerCase()
         case 'status': return (row.status || '').toLowerCase()
+        case 'budget': return Number(row.budget || 0)
         case 'comments': return Number(metrics.comments || 0)
         case 'messageContacts': return messages
         case 'costPerMessage': return messages > 0 ? spend / messages : 0
@@ -1471,6 +1478,7 @@ function AdSetsTable({ rows, adSetMetrics, adsPerformance, selectedAdSetIds, onT
     { field: 'adAccountName', label: 'Tài khoản QC', align: 'left', defaultWidth: 160 },
     { field: 'campaignName', label: 'Chiến dịch', align: 'left', defaultWidth: 180 },
     { field: 'status', label: 'Phân phối', align: 'left', defaultWidth: 130 },
+    { field: 'budget', label: 'Ngân sách', defaultWidth: 130 },
     { field: 'spend', label: 'Số tiền đã chi tiêu', defaultWidth: 150 },
     { field: 'cpm', label: 'CPM', defaultWidth: 100 },
     { field: 'ctr', label: 'CTR', defaultWidth: 90 },
@@ -1565,7 +1573,7 @@ function AdSetsTable({ rows, adSetMetrics, adsPerformance, selectedAdSetIds, onT
             <tbody>
               {pagedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={19} className="px-4 py-8 text-center text-gray-400">
+                  <td colSpan={columns.length + 2} className="px-4 py-8 text-center text-gray-400">
                     Không có nhóm quảng cáo cho điều kiện đang chọn
                   </td>
                 </tr>
@@ -1614,6 +1622,27 @@ function AdSetsTable({ rows, adSetMetrics, adsPerformance, selectedAdSetIds, onT
                           status={row.status}
                           childrenAds={adsPerformance?.filter(ad => ad.adSetId === row.id)}
                         />
+                      </td>
+                      <td className="px-4 py-2.5 text-right text-slate-700 align-top">
+                        {(() => {
+                          // CBO: the budget lives on the campaign, shared by its ad sets
+                          const isCampaignBudget = String(row.budgetSource || '').startsWith('CAMPAIGN')
+                          const budgetOwnerId = isCampaignBudget ? row.campaignId : row.id
+                          if (!row.budgetSource || row.budgetSource === 'NONE') return '-'
+                          return (
+                            <div>
+                              <EditableBudget
+                                objectId={budgetOwnerId}
+                                dataSourceId={row.dataSourceId}
+                                currentBudget={row.budget}
+                                isDaily={row.budgetSource === 'ADSET_DAILY' || row.budgetSource === 'CAMPAIGN_DAILY'}
+                                schedule={budgetSchedules[budgetOwnerId]}
+                              />
+                              {isCampaignBudget && <div className="text-[10px] text-slate-400 mt-0.5">NS chiến dịch (CBO)</div>}
+                              {row.budgetSource.endsWith('LIFETIME') && <div className="text-[10px] text-slate-400 mt-0.5">trọn đời</div>}
+                            </div>
+                          )
+                        })()}
                       </td>
                       <td className="px-4 py-2.5 text-right text-slate-700 align-top font-medium">{formatCurrency(spend)}</td>
                       <td className="px-4 py-2.5 text-right text-slate-700 align-top">

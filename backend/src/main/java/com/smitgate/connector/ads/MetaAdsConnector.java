@@ -771,7 +771,7 @@ public class MetaAdsConnector implements AdsConnector {
 
         URI uri = UriComponentsBuilder
                 .fromUriString(GRAPH_BASE + "/" + apiVersion + "/" + normalizedAccountId + "/adsets")
-                .queryParam("fields", "id,name,status,effective_status,campaign_id,campaign{name}")
+                .queryParam("fields", "id,name,status,effective_status,campaign_id,campaign{name,daily_budget,lifetime_budget},daily_budget,lifetime_budget")
                 .queryParam("limit", "200")
                 .queryParam("access_token", token)
                 .build().encode().toUri();
@@ -800,6 +800,9 @@ public class MetaAdsConnector implements AdsConnector {
                 item.put("configuredStatus", row.path("status").asText(""));
                 item.put("campaignId", rowCampaignId);
                 item.put("campaignName", row.path("campaign").path("name").asText(""));
+                item.put("budget", parseBudget(row.path("daily_budget"), row.path("lifetime_budget"),
+                        row.path("campaign").path("daily_budget"), row.path("campaign").path("lifetime_budget")));
+                item.put("budgetSource", budgetSource(row));
                 item.put("adAccountId", normalizedAccountId);
                 adSets.add(item);
             }
