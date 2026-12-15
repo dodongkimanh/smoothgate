@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import {
   getSelectedAdAccounts,
@@ -58,6 +58,18 @@ function dateKey(date) {
 
 const CAMPAIGN_PAGE_SIZE = 50
 const ADS_PAGE_SIZE = 50
+// Light fills for "group by ad set" view; one per ad set, cycling.
+const ADSET_GROUP_COLORS = [
+  { row: 'bg-sky-50', head: 'bg-sky-100 text-sky-900', bar: 'border-l-sky-400' },
+  { row: 'bg-amber-50', head: 'bg-amber-100 text-amber-900', bar: 'border-l-amber-400' },
+  { row: 'bg-violet-50', head: 'bg-violet-100 text-violet-900', bar: 'border-l-violet-400' },
+  { row: 'bg-pink-50', head: 'bg-pink-100 text-pink-900', bar: 'border-l-pink-400' },
+  { row: 'bg-emerald-50', head: 'bg-emerald-100 text-emerald-900', bar: 'border-l-emerald-400' },
+  { row: 'bg-orange-50', head: 'bg-orange-100 text-orange-900', bar: 'border-l-orange-400' },
+  { row: 'bg-teal-50', head: 'bg-teal-100 text-teal-900', bar: 'border-l-teal-400' },
+  { row: 'bg-indigo-50', head: 'bg-indigo-100 text-indigo-900', bar: 'border-l-indigo-400' },
+]
+const ADS_GROUP_STORAGE_KEY = 'smitgate-ads-group-by-adset'
 const ADSET_PAGE_SIZE = 50
 
 const DATE_PRESETS = [
@@ -351,6 +363,14 @@ export default function Campaigns() {
   const [selectedAdSet, setSelectedAdSet] = useState(null)
   const [campaignPage, setCampaignPage] = useState(1)
   const [adsPage, setAdsPage] = useState(1)
+  const [adsGroupByAdSet, setAdsGroupByAdSet] = useState(() => {
+    try { return localStorage.getItem(ADS_GROUP_STORAGE_KEY) === '1' } catch { return false }
+  })
+  const changeAdsGroupByAdSet = (on) => {
+    setAdsGroupByAdSet(on)
+    setAdsPage(1)
+    try { localStorage.setItem(ADS_GROUP_STORAGE_KEY, on ? '1' : '0') } catch { /* ignore */ }
+  }
   const [campaignStatusFilter, setCampaignStatusFilter] = useState('ALL')
   const [adSetStatusFilter, setAdSetStatusFilter] = useState('ALL')
   const [openFilter, setOpenFilter] = useState(null)
@@ -826,10 +846,36 @@ export default function Campaigns() {
     })
   }, [effectiveAdsForDisplay, adsSort.sortField, adsSort.sortDir])
 
-  const adsTotalPages = Math.max(1, Math.ceil(sortedAds.length / ADS_PAGE_SIZE))
+  // Group view: ads of the same ad set sit together; groups keep the order of their best-sorted ad,
+  // ads inside a group keep the current sort. Each row carries its group's totals for the header row.
+  const displayAds = useMemo(() => {
+    if (!adsGroupByAdSet) return sortedAds
+    const groups = new Map()
+    sortedAds.forEach((row) => {
+      const key = `${row.adAccountId || ''}:${row.adSetId || row.adId}`
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(row)
+    })
+    const out = []
+    let gi = 0
+    groups.forEach((list, key) => {
+      const total = list.reduce((t, r) => ({
+        spend: t.spend + Number(r.spend || 0),
+        messages: t.messages + Number(r.messageContacts || 0),
+        phones: t.phones + Number(r.phoneCount || 0),
+        orders: t.orders + Number(r.orderCount || 0),
+        sales: t.sales + Number(r.sales || 0),
+      }), { spend: 0, messages: 0, phones: 0, orders: 0, sales: 0 })
+      list.forEach((r, i) => out.push({ ...r, _group: { key, index: gi, size: list.length, pos: i, total } }))
+      gi += 1
+    })
+    return out
+  }, [sortedAds, adsGroupByAdSet])
+
+  const adsTotalPages = Math.max(1, Math.ceil(displayAds.length / ADS_PAGE_SIZE))
   const adsPageSafe = Math.min(adsPage, adsTotalPages)
   const adsPageStart = (adsPageSafe - 1) * ADS_PAGE_SIZE
-  const pagedAds = sortedAds.slice(adsPageStart, adsPageStart + ADS_PAGE_SIZE)
+  const pagedAds = displayAds.slice(adsPageStart, adsPageStart + ADS_PAGE_SIZE)
 
   useEffect(() => {
     setAdsPage(1)
@@ -1189,6 +1235,8 @@ export default function Campaigns() {
                 activeAdView={activeAdView}
                 onApplyView={setActiveAdView}
                 onClearView={() => setActiveAdView(null)}
+                groupByAdSet={adsGroupByAdSet}
+                onGroupByAdSetChange={changeAdsGroupByAdSet}
               />
             </StateWrapper>
           )}
@@ -1705,7 +1753,7 @@ function AdSetsTable({ rows, adSetMetrics, adsPerformance, selectedAdSetIds, onT
   )
 }
 
-function AdsPerformanceTable({ rows, totalRows, totals, activeAccounts, fromDate, toDate, selectedCampaign, currentPage, totalPages, onPageChange, pageSize, sortField, sortDir, onSortToggle, highlightedRowKeys, onToggleHighlight, activeAdView, onApplyView, onClearView }) {
+function AdsPerformanceTable({ rows, totalRows, totals, activeAccounts, fromDate, toDate, selectedCampaign, currentPage, totalPages, onPageChange, pageSize, sortField, sortDir, onSortToggle, highlightedRowKeys, onToggleHighlight, activeAdView, onApplyView, onClearView, groupByAdSet = false, onGroupByAdSetChange }) {
   const [debugData, setDebugData] = useState(null)
   const [debugLoading, setDebugLoading] = useState(false)
   const [showDebug, setShowDebug] = useState(false)
@@ -1886,6 +1934,16 @@ function AdsPerformanceTable({ rows, totalRows, totals, activeAccounts, fromDate
             <Megaphone size={16} />
             <span>Bảng hiệu suất quảng cáo chi tiết</span>
           </div>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-medium">
+            <button type="button" onClick={() => onGroupByAdSetChange?.(false)}
+              className={`px-2.5 py-1 rounded-md ${!groupByAdSet ? 'bg-blue-500 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+              Danh sách
+            </button>
+            <button type="button" onClick={() => onGroupByAdSetChange?.(true)}
+              className={`px-2.5 py-1 rounded-md ${groupByAdSet ? 'bg-blue-500 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+              Theo nhóm QC
+            </button>
+          </div>
           {someAdsChecked && (
             <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-violet-50 text-violet-700 border border-violet-100">
               Đã chọn {selectedAdIds.length} quảng cáo
@@ -1973,12 +2031,12 @@ function AdsPerformanceTable({ rows, totalRows, totals, activeAccounts, fromDate
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={28} className="px-4 py-10 text-center text-gray-400">
+                  <td colSpan={columns.length + 5} className="px-4 py-10 text-center text-gray-400">
                     Không có dữ liệu quảng cáo theo bộ lọc hiện tại
                   </td>
                 </tr>
               ) : (
-                rows.map((row) => {
+                rows.map((row, rowIdx) => {
                   const revenue = Number(row.sales || 0)
                   const spend = Number(row.spend || 0)
                   const orderProfit = Number(row.orderProfit || 0)
@@ -1990,10 +2048,29 @@ function AdsPerformanceTable({ rows, totalRows, totals, activeAccounts, fromDate
                   const phoneRate = messages > 0 ? (phones / messages) * 100 : 0
                   const isChecked = selectedAdIds.includes(row._rowKey)
                   const isHighlighted = highlightedRowKeys.includes(row._rowKey)
+                  const g = groupByAdSet ? row._group : null
+                  const gColor = g ? ADSET_GROUP_COLORS[g.index % ADSET_GROUP_COLORS.length] : null
+                  // Header row at the start of each group (also when a group continues from the previous page)
+                  const showGroupHead = g && (g.pos === 0 || rowIdx === 0)
+                  const groupBg = gColor ? (isChecked ? 'bg-blue-100/70' : gColor.row) : (isChecked ? 'bg-blue-50/70' : '')
                   return (
+                    <Fragment key={row._rowKey}>
+                    {showGroupHead && (
+                      <tr className={`${gColor.head} border-t-2 border-white`}>
+                        <td colSpan={columns.length + 5} className={`px-4 py-1.5 text-xs border-l-4 ${gColor.bar}`}>
+                          <span className="font-semibold">{row.adSetName || '(Không rõ nhóm)'}</span>
+                          <span className="font-mono opacity-60 ml-2">{row.adSetId || ''}</span>
+                          <span className="ml-3 opacity-80">{g.size} quảng cáo{g.pos > 0 ? ' (tiếp)' : ''}</span>
+                          <span className="ml-3">Chi {formatCurrency(g.total.spend)}</span>
+                          <span className="ml-3">Tin nhắn {formatNumber(g.total.messages)}</span>
+                          <span className="ml-3">SĐT {formatNumber(g.total.phones)}{g.total.phones > 0 ? ` (${formatCurrency(g.total.spend / g.total.phones)}/SĐT)` : ''}</span>
+                          <span className="ml-3">Đơn {formatNumber(g.total.orders)}{g.total.orders > 0 ? ` (${formatCurrency(g.total.spend / g.total.orders)}/đơn)` : ''}</span>
+                          <span className="ml-3">Doanh số {formatCurrency(g.total.sales)}</span>
+                        </td>
+                      </tr>
+                    )}
                     <tr
-                      key={row._rowKey}
-                      className={`border-b border-slate-100 hover:bg-cyan-50/40 transition-colors ${isHighlighted ? 'bg-amber-200/80 hover:bg-amber-200/80' : isChecked ? 'bg-blue-50/70' : ''}`}
+                      className={`border-b border-slate-100 hover:bg-cyan-50/40 transition-colors ${gColor ? `border-l-4 ${gColor.bar}` : ''} ${isHighlighted ? 'bg-amber-200/80 hover:bg-amber-200/80' : groupBg}`}
                     >
                       <td className="px-4 py-2.5 align-top">
                         <input
@@ -2138,6 +2215,7 @@ function AdsPerformanceTable({ rows, totalRows, totals, activeAccounts, fromDate
                         </button>
                       </td>
                     </tr>
+                    </Fragment>
                   )
                 })
               )}
